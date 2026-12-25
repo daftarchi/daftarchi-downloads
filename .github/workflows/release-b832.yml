@@ -253,12 +253,12 @@ jobs:
           if ($p.Content -notmatch 'POS-Test') { Write-Host "::error::POS-Test missing from printers list"; exit 1 }
 
           $sbody = '{"print":{"escpos":true,"printer":"POS-Test","drawer":true}}'
-          try { $s = Invoke-WebRequest -Uri "$base/api/store?name=settings" -Method Post -Headers $H -ContentType 'application/json' -Body $sbody -UseBasicParsing -TimeoutSec 20; Write-Host "SETTINGS=$($s.StatusCode)" } catch { Write-Host "::warning::SETTINGS_ERR=$($_.Exception.Message)" }
+          try { $s = Invoke-WebRequest -Uri "$base/api/store?name=settings" -Method Post -Headers $H -ContentType 'application/json' -Body $sbody -UseBasicParsing -TimeoutSec 20; Write-Host "::warning::SETTINGS_ON $($s.StatusCode) $($s.Content)" } catch { Write-Host "::warning::SETTINGS_ERR=$($_.Exception.Message)" }
 
           $bits = [Convert]::ToBase64String((1..16 | ForEach-Object { 255 }))
           $rc1 = '{"printer":"POS-Test","widthPx":16,"height":8,"bits":"' + $bits + '","openDrawer":true,"kind":"receipt"}'
-          try { $x = Invoke-WebRequest -Uri "$base/api/print/receipt" -Method Post -Headers $H -ContentType 'application/json' -Body $rc1 -UseBasicParsing -TimeoutSec 30; Write-Host "RECEIPT=$($x.StatusCode) $($x.Content)" } catch { Write-Host "::warning::RECEIPT_ERR=$($_.Exception.Message)" }
-          try { $d = Invoke-WebRequest -Uri "$base/api/print/drawer" -Method Post -Headers $H -ContentType 'application/json' -Body '{"printer":"POS-Test","kind":"drawer"}' -UseBasicParsing -TimeoutSec 30; Write-Host "DRAWER=$($d.StatusCode) $($d.Content)" } catch { Write-Host "::warning::DRAWER_ERR=$($_.Exception.Message)" }
+          try { $x = Invoke-WebRequest -Uri "$base/api/print/receipt" -Method Post -Headers $H -ContentType 'application/json' -Body $rc1 -UseBasicParsing -TimeoutSec 30; Write-Host "::warning::RECEIPT $($x.StatusCode) $($x.Content)" } catch { Write-Host "::warning::RECEIPT_ERR=$($_.Exception.Message)" }
+          try { $d = Invoke-WebRequest -Uri "$base/api/print/drawer" -Method Post -Headers $H -ContentType 'application/json' -Body '{"printer":"POS-Test","kind":"drawer"}' -UseBasicParsing -TimeoutSec 30; Write-Host "::warning::DRAWER $($d.StatusCode) $($d.Content)" } catch { Write-Host "::warning::DRAWER_ERR=$($_.Exception.Message)" }
 
           Start-Sleep -Seconds 4
           if (-not (Test-Path $prn)) { Write-Host "::error::prn file missing"; exit 1 }
@@ -279,8 +279,8 @@ jobs:
 
           $before = (Get-Item $prn).Length
           $soff = '{"print":{"escpos":false,"printer":"POS-Test","drawer":true}}'
-          try { $s2r = Invoke-WebRequest -Uri "$base/api/store?name=settings" -Method Post -Headers $H -ContentType 'application/json' -Body $soff -UseBasicParsing -TimeoutSec 20 } catch { }
-          try { $x2 = Invoke-WebRequest -Uri "$base/api/print/receipt" -Method Post -Headers $H -ContentType 'application/json' -Body $rc1 -UseBasicParsing -TimeoutSec 30 } catch { }
+          try { $s2r = Invoke-WebRequest -Uri "$base/api/store?name=settings" -Method Post -Headers $H -ContentType 'application/json' -Body $soff -UseBasicParsing -TimeoutSec 20; Write-Host "::warning::SETTINGS_OFF $($s2r.StatusCode) $($s2r.Content)" } catch { Write-Host "::warning::SETTINGS_OFF_ERR=$($_.Exception.Message)" }
+          try { $x2 = Invoke-WebRequest -Uri "$base/api/print/receipt" -Method Post -Headers $H -ContentType 'application/json' -Body $rc1 -UseBasicParsing -TimeoutSec 30; Write-Host "::warning::RECEIPT_OFF $($x2.StatusCode) $($x2.Content)" } catch { Write-Host "::warning::RECEIPT_OFF_ERR=$($_.Exception.Message)" }
           Start-Sleep -Seconds 3
           $after = (Get-Item $prn).Length
           Write-Host "::warning::ESCPOS_OFF BEFORE=$before AFTER=$after"

@@ -1,0 +1,71 @@
+name: win-relaunch
+# اختبار «البرنامج مش بيفتح بعد الإغلاق» على ويندوز حقيقي.
+# التشغيل: Actions → win-relaunch → Run workflow (مع رابط الـexe والبصمة).
+on:
+  workflow_dispatch:
+    inputs:
+      exe_url:
+        description: 'رابط مباشر لملف الـexe (release asset)'
+        required: true
+        default: 'https://github.com/daftarchi/daftarchi-downloads/releases/download/v31-b819/Daftarchi-b819-windows-amd64.exe'
+      expected_sha256:
+        description: 'sha256 المتوقع (سيبها فاضية لو مش عايز تتحقق)'
+        required: false
+        default: '02e36a5189ecefd9750b31f9d63852c54356253f8f44ac1d52f399a3e7d89b65'
+      cycles:
+        description: 'عدد دورات فتح/قفل/فتح'
+        required: false
+        default: '3'
+jobs:
+  relaunch:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: تنزيل الـexe والتحقق من البصمة
+        shell: pwsh
+        run: |
+          $dst = Join-Path $env:RUNNER_TEMP 'Daftarchi.exe'
+          Invoke-WebRequest -Uri "${{ inputs.exe_url }}" -OutFile $dst -MaximumRedirection 10
+          $h = (Get-FileHash $dst -Algorithm SHA256).Hash.ToLower()
+          Write-Host "sha256=$h"
+          Write-Host ("size=" + (Get-Item $dst).Length)
+          if ("${{ inputs.expected_sha256 }}" -ne "" -and $h -ne "${{ inputs.expected_sha256 }}".ToLower()) {
+            throw "بصمة الملف مختلفة: $h"
+          }
+
+      - name: معلومات البيئة (WebView2 وغيره)
+        shell: pwsh
+        run: |
+          Write-Host "OS: $([System.Environment]::OSVersion.VersionString)"
+          $wv = Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue
+          if ($wv) { Write-Host "WebView2 runtime: $($wv.pv)" } else { Write-Host "WebView2 runtime: NOT FOUND (registry)" }
+          Write-Host "session: $([System.Diagnostics.Process]::GetCurrentProcess().SessionId)"
+
+      - name: اختبار إعادة الفتح (٣ دورات)
+        shell: pwsh
+        run: |
+          ./scripts/win-relaunch-test.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'Daftarchi.exe') -Cycles ${{ inputs.cycles }}
+
+      - name: جمع الأدلة
+        if: always()
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'relaunch-evidence'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item (Join-Path $env:LOCALAPPDATA 'Daftarchi\app.log') $out -Force -ErrorAction SilentlyContinue
+          Get-ChildItem $out | ForEach-Object { Write-Host $_.Name $_.Length }
+
+      - name: رفع الأدلة
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relaunch-evidence
+          path: ${{ runner.temp }}/relaunch-evidence
+          if-no-files-found: warn
+
+      - name: تنظيف
+        if: always()
+        shell: pwsh
+        run: Get-Process -Name Daftarchi -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

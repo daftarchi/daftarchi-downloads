@@ -52,6 +52,7 @@ function Get-WindowState {
 
 Add-Type @"
 using System;
+using System.Text;
 using System.Runtime.InteropServices;
 public static class DfrWin {
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
@@ -59,8 +60,27 @@ public static class DfrWin {
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
   public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr hWnd, StringBuilder s, int max);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassNameW(IntPtr hWnd, StringBuilder s, int max);
 }
 "@
+
+# عنوان نافذة البرنامج (webview2 WindowOptions.Title). أي نافذة تانية لنفس العملية
+# زي نافذة الكونسول مابنقفلهاش: قفل الكونسول بيبعت CTRL_CLOSE_EVENT والبرنامج
+# بيعتبره «إغلاق نظيف» ويخرج (shutdown_windows.go) — وده اللي خلى الدورة الأولى
+# تختلف عن التانية في اختبار الـrunner.
+$AppWindowTitle = 'دفترچي'
+
+function Get-WindowTitle([IntPtr]$h) {
+  $sb = New-Object System.Text.StringBuilder 512
+  [void][DfrWin]::GetWindowTextW($h, $sb, 512)
+  return $sb.ToString()
+}
+function Get-WindowClass([IntPtr]$h) {
+  $sb = New-Object System.Text.StringBuilder 256
+  [void][DfrWin]::GetClassNameW($h, $sb, 256)
+  return $sb.ToString()
+}
 
 # نافذة العملية الحقيقية: أي نافذة ظاهرة بترجع لـpid بتاعها (MainWindowHandle بيبقى 0 لويندوز مخفي المالك)
 function Get-AppWindows([int]$procId) {
@@ -80,18 +100,20 @@ function Close-AppWindow {
   $procs = Get-AppProcs
   foreach ($p in $procs) {
     $wins = Get-AppWindows $p.Id
-    if ($wins.Count -gt 0) {
-      foreach ($h in $wins) { [void][DfrWin]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) } # WM_CLOSE
-      Log ("closed window(s) of pid {0} via WM_CLOSE" -f $p.Id)
-      return $true
-    }
-    if ($p.MainWindowHandle -ne 0) {
-      [void][DfrWin]::PostMessage($p.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-      Log ("closed MainWindowHandle of pid {0} via WM_CLOSE" -f $p.Id)
+    foreach ($h in $wins) {
+      $title = Get-WindowTitle $h
+      $cls = Get-WindowClass $h
+      if ($title -ne $AppWindowTitle) {
+        # نافذة الكونسول أو أي نافذة مساعدة — مانلمسهاش، بنسجّلها بس
+        Log ("skip window title='{0}' class='{1}' (not the app window)" -f $title, $cls)
+        continue
+      }
+      [void][DfrWin]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
+      Log ("closed app window (pid {0}, class '{1}') via WM_CLOSE" -f $p.Id, $cls)
       return $true
     }
   }
-  Log "NO WINDOW FOUND to close"
+  Log "NO APP WINDOW FOUND to close"
   return $false
 }
 

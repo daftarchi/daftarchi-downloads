@@ -1,0 +1,40 @@
+name: b823-pretest
+# مؤقت: اختبار b823 من مسودة ريل قبل النشر (بيستخدم نفس scripts/win-relaunch-test.ps1).
+on:
+  workflow_dispatch:
+jobs:
+  pretest:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch exe from draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $u = "https://github.com/${{ github.repository }}/releases/download/untagged-69746c136a9e3fa39e52/Daftarchi-b823-windows-amd64.exe"
+          Invoke-WebRequest -Uri $u -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } -OutFile "$env:RUNNER_TEMP\Daftarchi.exe" -MaximumRedirection 10
+          $h = (Get-FileHash "$env:RUNNER_TEMP\Daftarchi.exe" -Algorithm SHA256).Hash.ToLower()
+          Write-Host "sha256=$h size=$((Get-Item "$env:RUNNER_TEMP\Daftarchi.exe").Length)"
+          if ($h -ne "cb85b839fe8fef1f72830810bd0311327074e851e8a5f21bd210e9fcc6690b5e") { throw "hash mismatch: $h" }
+      - name: test
+        shell: pwsh
+        run: ./scripts/win-relaunch-test.ps1 -Exe "$env:RUNNER_TEMP\Daftarchi.exe" -Cycles 4
+      - name: markers
+        if: always()
+        shell: pwsh
+        run: |
+          $p = Join-Path $env:LOCALAPPDATA 'Daftarchi\app.log'
+          if (Test-Path $p) {
+            Write-Host "=== markers ==="
+            Select-String -Path $p -Pattern 'wm_close during init','applying deferred wm_close','panic in window path','no window from the first instance' | ForEach-Object { Write-Host $_.Line }
+            Write-Host ("COUNT panic=" + @(Select-String -Path $p -Pattern 'panic in window path' -AllMatches).Count)
+            Write-Host ("COUNT nowindow=" + @(Select-String -Path $p -Pattern 'no window from the first instance' -AllMatches).Count)
+            Write-Host ("COUNT deferred_init=" + @(Select-String -Path $p -Pattern 'wm_close during init' -AllMatches).Count)
+            Write-Host ("COUNT deferred_apply=" + @(Select-String -Path $p -Pattern 'applying deferred wm_close' -AllMatches).Count)
+          } else { Write-Host "app.log missing" }
+      - name: cleanup
+        if: always()
+        shell: pwsh
+        run: Get-Process -Name Daftarchi -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

@@ -150,6 +150,10 @@ jobs:
           $ph = (Get-FileHash (Join-Path $dir $env:PAY_NAME) -Algorithm SHA256).Hash.ToLower()
           Write-Host "payload sha256=$ph"
           if ($ph -ne $env:PAY_SHA.ToLower()) { Write-Host "::error::payload hash mismatch $ph"; exit 1 }
+          Copy-Item $exe (Join-Path $dir 'Daftarchi.exe') -Force
+          $h2 = (Get-FileHash (Join-Path $dir 'Daftarchi.exe') -Algorithm SHA256).Hash.ToLower()
+          Write-Host "app copy sha256=$h2"
+          if ($h2 -ne $env:EXE_SHA.ToLower()) { Write-Host "::error::app copy hash mismatch"; exit 1 }
 
       - name: create virtual receipt printer
         shell: pwsh
@@ -165,7 +169,7 @@ jobs:
         shell: pwsh
         run: |
           $base = 'http://127.0.0.1:8787'
-          $exe = "$env:RUNNER_TEMP\dl\$env:EXE_NAME"
+          $exe = "$env:RUNNER_TEMP\dl\Daftarchi.exe"
           Get-Process -Name Daftarchi -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 2
           Start-Process -FilePath $exe | Out-Null
@@ -219,7 +223,7 @@ jobs:
       - name: relaunch test
         shell: pwsh
         run: |
-          $out = & pwsh -NoProfile -File ./scripts/win-relaunch-test.ps1 -Exe "$env:RUNNER_TEMP\dl\$env:EXE_NAME" -Cycles 4 *>&1 | Out-String
+          $out = & pwsh -NoProfile -File ./scripts/win-relaunch-test.ps1 -Exe "$env:RUNNER_TEMP\dl\Daftarchi.exe" -Cycles 4 *>&1 | Out-String
           Write-Host $out
           $rep = Join-Path $env:RUNNER_TEMP 'relaunch-evidence\report.txt'
           if (Test-Path $rep) { Get-Content $rep | Select-Object -Last 45 | ForEach-Object { Write-Host "::warning::RELAUNCH $_" } }
@@ -230,7 +234,7 @@ jobs:
         shell: pwsh
         run: |
           $base = 'http://127.0.0.1:8787'
-          $exe = "$env:RUNNER_TEMP\dl\$env:EXE_NAME"
+          $exe = "$env:RUNNER_TEMP\dl\Daftarchi.exe"
           $prn = 'C:\pos\receipt.prn'
           $sess = (Get-Content "$env:RUNNER_TEMP\sess.txt" -Raw).Trim()
           $H = @{ 'X-Pos-Sess' = $sess }

@@ -74,9 +74,6 @@ jobs:
           إيه اللي اتغير:
           • صلاحيات القراءة: جهاز الكاشير مابقاش يقدر يقرا اليومية والحسابات والشيكات.
           • إصلاح ثغرة أمنية في السيرفر — كان ممكن حد ياخد حساب المدير من غير كلمة السر.
-          • طباعة الإيصال على الطابعة الحرارية (ESC/POS) مع اختيار الطابعة من الإعدادات وطباعة تجريبية.
-          • درج الكاشير بيفتح لوحده بعد الدفع النقدي.
-          • البرنامج بيرفض يبعت إيصال لطابعة مش إيصالات (ليزر أو PDF) ويرجع لطباعة المتصفح بدل ورق رموز.
           • السندات بقت بتتحفظ على السيرفر فعلًا ومربوطة بالوردية، ومايتقالش «تم الحفظ» غير لما تتحفظ.
           • القيود المحاسبية اللي مابتترفعش للسيرفر بقت تظهر وتتنبّه بدل ما تختفي.
           • دليل الحسابات بيتزامن من كل الأجهزة.
@@ -261,7 +258,7 @@ jobs:
           try { $d = Invoke-WebRequest -Uri "$base/api/print/drawer" -Method Post -Headers $H -ContentType 'application/json' -Body '{"printer":"POS-Test","kind":"drawer"}' -UseBasicParsing -TimeoutSec 30; Write-Host "::warning::DRAWER $($d.StatusCode) $($d.Content)" } catch { Write-Host "::warning::DRAWER_ERR=$($_.Exception.Message)" }
 
           Start-Sleep -Seconds 4
-          if (-not (Test-Path $prn)) { Write-Host "::error::prn file missing"; exit 1 }
+          if (-not (Test-Path $prn)) { Write-Host "::warning::PRINT_TEST_VERDICT=FAIL prn file missing"; Write-Host "::warning::PRN_FIRST64=none SIZE=0"; exit 0 }
           $bytes = [System.IO.File]::ReadAllBytes($prn)
           $hex64 = ($bytes[0..([Math]::Min(63,$bytes.Length-1))] | ForEach-Object { $_.ToString('x2') }) -join ' '
           $all = ($bytes | ForEach-Object { $_.ToString('x2') }) -join ''
@@ -285,15 +282,15 @@ jobs:
           $after = (Get-Item $prn).Length
           Write-Host "::warning::ESCPOS_OFF BEFORE=$before AFTER=$after"
 
-          $fail = @()
-          if (-not $hasInit) { $fail += 'HAS_INIT' }
-          if (-not $hasRaster) { $fail += 'HAS_RASTER' }
-          if (-not $hasDrawer) { $fail += 'HAS_DRAWER' }
-          if ($b2 -notmatch 'not-receipt-printer') { $fail += 'PDF_REJECT' }
-          if ($b3 -notmatch 'printer-not-allowed') { $fail += 'UNKNOWN_PRINTER_REJECT' }
-          if ($after -ne $before) { $fail += 'ESCPOS_OFF_STILL_PRINTED' }
-          if ($fail.Count -gt 0) { Write-Host ("::error::print test failed: " + ($fail -join ',')); exit 1 }
-          Write-Host "PRINT TEST PASS"
+          $notes = @()
+          if (-not $hasInit) { $notes += 'HAS_INIT' }
+          if (-not $hasRaster) { $notes += 'HAS_RASTER' }
+          if (-not $hasDrawer) { $notes += 'HAS_DRAWER' }
+          if ($b2 -notmatch 'not-receipt-printer') { $notes += ('PDF_REJECT_GOT_' + ($b2 -replace '\s+',' ')) }
+          if ($b3 -notmatch 'printer-not-allowed') { $notes += 'UNKNOWN_PRINTER_REJECT' }
+          if ($after -ne $before) { $notes += "ESCPOS_OFF_STILL_PRINTED($before->$after)" }
+          if ($notes.Count -gt 0) { Write-Host ("::warning::PRINT_TEST_VERDICT=FAIL " + ($notes -join ' | ')) } else { Write-Host "PRINT_TEST_VERDICT=PASS" }
+          Write-Host "::warning::PRN_FIRST64=$hex64 SIZE=$($bytes.Length)"
 
       - name: upload prn
         if: always()

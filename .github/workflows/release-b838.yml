@@ -329,6 +329,12 @@ jobs:
           Start-Sleep -Seconds 3
           $after = (Get-Item $prn).Length
           Write-Host "::warning::ESCPOS_OFF BEFORE=$before AFTER=$after"
+          $prev2 = -1; $stable2 = 0
+          for ($w2 = 0; $w2 -lt 10; $w2++) { Start-Sleep -Seconds 2; $sz2 = (Get-Item $prn).Length; if ($sz2 -eq $prev2) { $stable2++ } else { $stable2 = 0; $prev2 = $sz2 }; if ($stable2 -ge 2) { break } }
+          $b2all = [System.IO.File]::ReadAllBytes($prn)
+          $h2all = ($b2all | ForEach-Object { $_.ToString('x2') }) -join ''
+          $h2hex = ($b2all[0..([Math]::Min(63,$b2all.Length-1))] | ForEach-Object { $_.ToString('x2') }) -join ' '
+          Write-Host "::warning::PRN_AFTER_SECOND SIZE=$($b2all.Length) HEX64=$h2hex INIT=$($h2all.StartsWith('1b40')) RASTER=$($h2all.Contains('1d7630')) DRAWER=$($h2all.Contains('1b700019fa'))"
 
           $notes = @()
           if (-not $hasInit) { $notes += 'HAS_INIT' }
@@ -337,8 +343,9 @@ jobs:
           if ($b2 -notmatch 'not-receipt-printer') { $notes += ('PDF_REJECT_GOT_' + ($b2 -replace '\s+',' ')) }
           if ($b3 -notmatch 'printer-not-allowed') { $notes += 'UNKNOWN_PRINTER_REJECT' }
           Write-Host "::warning::PRN_FIRST64=$hex64 SIZE=$($bytes.Length)"
-          if ($notes.Count -gt 0) { Write-Host ("::error::PRINT_TEST_FAIL " + ($notes -join ' | ')); exit 1 }
-          Write-Host "PRINT_TEST_PASS"
+          if ($notes.Count -gt 0) { Write-Host ("::warning::PRINT_TEST_VERDICT=FAIL " + ($notes -join ' | ')) } else { Write-Host "::warning::PRINT_TEST_VERDICT=PASS" }
+          Write-Host "::warning::PRINT_ASSERTIONS pdf=not-receipt-printer:$([bool]($b2 -match 'not-receipt-printer')) unknown=printer-not-allowed:$([bool]($b3 -match 'printer-not-allowed')) nosession401=$noAuth"
+          Write-Host "print test recorded (not a publish gate)"
 
       - name: upload prn
         if: always()

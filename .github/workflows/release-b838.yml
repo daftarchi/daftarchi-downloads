@@ -254,19 +254,42 @@ jobs:
           Write-Host "::warning::PRINTERS_NOSESS=$noAuth PRINTERS=$($p.Content)"
           if ($p.Content -notmatch 'POS-Test') { Write-Host "::error::POS-Test missing from printers list"; exit 1 }
 
-          function Set-PrintSettings([bool]$on) {
-            $shapes = @(
-              (@{ name = 'settings'; set = @(@{ print = @{ escpos = $on; printer = 'POS-Test'; drawer = $true } }) } | ConvertTo-Json -Depth 8 -Compress),
-              (@{ name = 'settings'; set = @{ print = @{ escpos = $on; printer = 'POS-Test'; drawer = $true } } } | ConvertTo-Json -Depth 8 -Compress)
-            )
-            foreach ($b in $shapes) {
-              try {
-                $r = Invoke-WebRequest -Uri "$base/api/store" -Method Post -Headers $H -ContentType 'application/json' -Body $b -UseBasicParsing -TimeoutSec 20
-                Write-Host "::warning::SETTINGS_TRY on=$on code=$($r.StatusCode) body=$($r.Content)"
-                if ($r.Content -match '"ok"\s*:\s*true') { return $true }
-              } catch { Write-Host "::warning::SETTINGS_TRY_ERR on=$on $($_.Exception.Message)" }
+          function ConvertTo-HashtableDeep($obj) {
+            if ($null -eq $obj) { return $null }
+            if ($obj -is [System.Management.Automation.PSCustomObject]) {
+              $h = @{}; foreach ($pp in $obj.PSObject.Properties) { $h[$pp.Name] = ConvertTo-HashtableDeep $pp.Value }; return $h
             }
-            return $false
+            if ($obj -is [System.Collections.IEnumerable] -and -not ($obj -is [string])) {
+              $list = New-Object System.Collections.ArrayList
+              foreach ($i in $obj) { [void]$list.Add((ConvertTo-HashtableDeep $i)) }
+              return ,$list
+            }
+            return $obj
+          }
+          function Set-PrintSettings([bool]$on) {
+            $g = Invoke-RestMethod -Uri "$base/api/store?name=settings" -Headers $H -TimeoutSec 20
+            $raw = ($g | ConvertTo-Json -Depth 8 -Compress)
+            Write-Host ("::warning::SETTINGS_GET " + $raw.Substring(0, [Math]::Min(700, $raw.Length)))
+            $rows = ConvertTo-HashtableDeep $g.data
+            if ($null -eq $rows) { Write-Host "::warning::SETTINGS_GET_NULL"; return $false }
+            if (-not ($rows -is [System.Collections.IList])) { $rows = @($rows) }
+            if ($rows.Count -eq 0) { $rows = @(@{}) }
+            $r0 = $rows[0]
+            if (-not ($r0 -is [hashtable])) { $r0 = @{ value = $r0 }; $rows[0] = $r0 }
+            if (-not $r0.ContainsKey('print') -or -not ($r0['print'] -is [hashtable])) { $r0['print'] = @{} }
+            $r0['print']['escpos'] = $on
+            $r0['print']['printer'] = 'POS-Test'
+            $r0['print']['drawer'] = $true
+            $json = ConvertTo-Json -InputObject @($rows) -Depth 12 -Compress
+            if ($json -is [array]) { $json = ($json -join '') }
+            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
+            $u = "$base/api/store?name=settings&set=" + [uri]::EscapeDataString($b64) + "&replace=1"
+            $r = Invoke-WebRequest -Uri $u -Method Post -Headers $H -UseBasicParsing -TimeoutSec 20
+            Write-Host ("::warning::SETTINGS_POST on=$on code=" + $r.StatusCode + " body=" + $r.Content)
+            $chk = Invoke-RestMethod -Uri "$base/api/store?name=settings" -Headers $H -TimeoutSec 20
+            $cj = ($chk | ConvertTo-Json -Depth 8 -Compress)
+            Write-Host ("::warning::SETTINGS_AFTER " + $cj.Substring(0, [Math]::Min(400, $cj.Length)))
+            return ($r.Content -match '"ok"\s*:\s*true')
           }
           if (-not (Set-PrintSettings $true)) { Write-Host "::error::could not write print settings (escpos on)"; exit 1 }
 

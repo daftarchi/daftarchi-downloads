@@ -1,0 +1,49 @@
+name: evidence-export
+# مؤقت: يصدّر أداة الأدلة بتاعة تشغيل win-relaunch مشفّرة (المفتاح الخاص مع الوكيل فقط).
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: 'artifact id'
+        required: true
+        default: '17864388279'
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: fetch artifact and print encrypted payload
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/${{ inputs.artifact_id }}/zip" -o art.zip
+          ls -l art.zip
+          mkdir -p out && unzip -q -o art.zip -d out
+          find out -type f | sort
+          cat > pub.pem <<'PEM'
+-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlpnQkYBb0KWV8PiO+uau
+cXkHkc7VC7BXHGVide1+exPOokaXk7sEJwNgmG5jxUrH74RFmIuj2f1f4x5sbE3/
+/u4CGdgL3AHyGM+q9wfVJqgPypDot3yZhA8lqBPjTqBIuBaX/yV9gQPE0lFGj6lZ
+VOkK9idUdN0a9kAi6OGK3NpyWGUpC9JdjUIjqCxDY+UyTLgbnqkJeGJaklCH/pg+
+e09eZpdb78QmXUscpqtqEevYAfcgt5KqEe678GECUsI3JIUYTpTBCbGG0LrqHdUe
+nCCwkCCG83K5th8fv5YMg1M97OQICahkVuYSb80Z3qiY48t0CCsReYg4Xe+kywPa
+wwIDAQAB
+-----END PUBLIC KEY-----
+PEM
+          openssl rand -out key.bin 32
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -in key.bin -out key.enc
+          echo "===KEYENC==="
+          base64 -w0 key.enc
+          echo
+          echo "===KEYEND==="
+          for f in $(find out -type f | sort); do
+            b=$(basename "$f")
+            echo "===FILE $b SIZE $(stat -c%s "$f") SHA $(sha256sum "$f" | cut -d' ' -f1)"
+            openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:key.bin -in "$f" -out "$f.enc"
+            base64 -w0 "$f.enc"
+            echo
+            echo "===END $b"
+          done

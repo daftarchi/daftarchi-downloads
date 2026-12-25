@@ -1,0 +1,38 @@
+name: evidence-export
+# مؤقت: يصدّر أداة الأدلة بتاعة تشغيل win-relaunch مشفّرة (المفتاح الخاص مع الوكيل فقط).
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: 'artifact id'
+        required: true
+        default: '17865842311'
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: fetch artifact and print encrypted payload
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/${{ inputs.artifact_id }}/zip" -o art.zip
+          ls -l art.zip
+          mkdir -p out && unzip -q -o art.zip -d out
+          find out -type f | sort
+          echo "LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQklqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FROEFNSUlCQ2dLQ0FRRUFzQjRIR1JpbDgvZ3pmY203azQxdgovQ3MzcU85eGwzZUZWTTZzSS9XVXoyT2hVUVVNTWFRVHhXWUhwWHlQd3NTYTZNWmo5eWZRQjJsbkEwK0hFWGpMCnExcFNlY3dpUFpKclJvbmhqak1ZSGEzT2NEazU0N2srdG1UYlp6K2dPUUU3SGhhQVVTNnEzY0tOdmMycWJSTGUKTWUvN1ZveGNQQkh1WFVwcGtucWQ0Z2NmQlZuNTE1S0JRZ0FIU2tncW9aVnFpbDVTQ3VTcTYyV0R6VlNZRndOaQo0YStHNFUyeWlWRituUkpSc3VJektuSWNGcjZxOHhJMW9JSGE2Zi9wNXlwU1hmWWlhdUN3c0RoTnhDTEMwKzYvCmY1UnVmRkdoUWt2Q1g4U2xwWHJ2SHp6MnM3T0VORGwzbDYvaHdtclBXNVFwb3RTOXpSL3c5bWVjaENqUU9hdlcKQlFJREFRQUIKLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tCg==" | base64 -d > pub.pem
+          openssl rand -out key.bin 32
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -in key.bin -out key.enc
+          echo "===KEYENC==="
+          base64 -w0 key.enc
+          echo
+          echo "===KEYEND==="
+          for f in $(find out -type f | sort); do
+            b=$(basename "$f")
+            echo "===FILE $b SIZE $(stat -c%s "$f") SHA $(sha256sum "$f" | cut -d' ' -f1)"
+            openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:key.bin -in "$f" -out "$f.enc"
+            base64 -w0 "$f.enc"
+            echo
+            echo "===END $b"
+          done

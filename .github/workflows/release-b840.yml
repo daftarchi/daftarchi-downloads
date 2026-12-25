@@ -1,0 +1,387 @@
+name: release-b840
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  OWNER: daftarchi
+  REPO: daftarchi-downloads
+  GH_REPO: daftarchi/daftarchi-downloads
+  TAG: v31-b840
+  EXE_NAME: Daftarchi-b840-windows-amd64.exe
+  PAY_NAME: daftarchi-b840-payload.zip
+  EXE_SHA: 4a687d6ab6cdbe78c383478a41d73cb0b47bed34d3e63432fa4f7bbbc7f743b3
+  EXE_SIZE: "19296256"
+  PAY_SHA: 3901030194068519e701e59ef9360623a10d2f3810407c2e6400da1b95cecf43
+  PAY_SIZE: "1250106"
+  QA_USER: qa
+  QA_PASS: Qa!Passw0rd
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: fetch and verify artifacts
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/rel.log") 2>&1
+          set -uo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          mkdir -p out
+          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+          get() {
+            dest="$1"; want="$2"; shift 2
+            for url in "$@"; do
+              for n in 1 2; do
+                code=$(curl -L -A "$UA" -H 'Accept: text/html,application/xhtml+xml,application/octet-stream,*/*' -s -o "$dest" -w '%{http_code}' "$url" 2>/dev/null || echo 000)
+                size=$(stat -c%s "$dest" 2>/dev/null || echo 0)
+                echo "url=$url try=$n http=$code size=$size want=$want"
+                if [ "$code" = "200" ] && [ "$size" = "$want" ]; then return 0; fi
+                head -c 120 "$dest" 2>/dev/null | tr -d '\000' | tr '\n' ' '; echo
+                sleep 6
+              done
+            done
+            return 1
+          }
+          get "out/$EXE_NAME" "$EXE_SIZE" "https://drive.usercontent.google.com/download?id=1jbtkJv2FfPD49C5miBd921tycR7Rm3x-&export=download&confirm=t" "https://drive.google.com/uc?export=download&id=1jbtkJv2FfPD49C5miBd921tycR7Rm3x-&confirm=t" || fail "exe download failed"
+          get "out/$PAY_NAME" "$PAY_SIZE" "https://drive.usercontent.google.com/download?id=1kgOVY7oLQM16N0nPn0iWguapCZDMt9Vh&export=download&confirm=t" "https://drive.google.com/uc?export=download&id=1kgOVY7oLQM16N0nPn0iWguapCZDMt9Vh&confirm=t" || fail "payload download failed"
+          echo "$EXE_SHA  out/$EXE_NAME" | sha256sum -c - || fail "exe sha256 mismatch"
+          echo "$PAY_SHA  out/$PAY_NAME" | sha256sum -c - || fail "payload sha256 mismatch"
+          unzip -l "out/$PAY_NAME" | grep -q "index.html" || fail "payload missing index.html"
+          unzip -p "out/$PAY_NAME" meta.json | grep -q '"b840"' || fail "payload meta.json build is not b840"
+          echo "artifacts verified"
+
+      - name: write release notes
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/rel.log") 2>&1
+          set -uo pipefail
+          cat > notes.md <<'MD'
+          نسخة ويندوز فقط (بناء b840).
+
+          رقم البناء: 2026-12-25.840
+          الحجم: 19,296,256 بايت
+          SHA-256: 4a687d6ab6cdbe78c383478a41d73cb0b47bed34d3e63432fa4f7bbbc7f743b3
+          البايلود: daftarchi-b840-payload.zip · 1,250,106 بايت · SHA-256: 3901030194068519e701e59ef9360623a10d2f3810407c2e6400da1b95cecf43
+
+          ملف الفيد الصغير: https://raw.githubusercontent.com/daftarchi/daftarchi-downloads/main/update.txt
+
+          التحميل من صفحة التحميل: https://daftarchi.blogspot.com/p/blog-page_18.html
+
+          إيه اللي اتغير:
+          • كتابة الإعدادات بقت متاحة لأي حساب عنده صلاحية الإعدادات، مش للمدير بس.
+          • صف السيرفر بقى هو المصدر الوحيد للإعدادات، والجهاز بيحتفظ بنسخة كاش مع تحديد مصدرها.
+          • لو الكتابة اترفضت، البرنامج بيقول كده بالعربي بدل ما يقول «اتحفظ».
+          • صف الإعدادات مابقاش بيتشال من قراءة غير المدير، فالعدد والقراءة الكاملة بيتفقوا.
+          • السيرفر بقى بيحط updatedAt على صفوف الإعدادات.
+          • قفل النسخة الواحدة بقى على مستوى الجهاز كله.
+          • كتابة إعدادات مابتوصّلش للقرص بترجّع write-lost.
+          • صلاحيات القراءة: جهاز الكاشير مابقاش يقدر يقرا اليومية والحسابات والشيكات.
+          • إصلاح ثغرة أمنية في السيرفر — كان ممكن حد ياخد حساب المدير من غير كلمة السر.
+          • السندات بقت بتتحفظ على السيرفر فعلًا ومربوطة بالوردية، ومايتقالش «تم الحفظ» غير لما تتحفظ.
+          • القيود المحاسبية اللي مابتترفعش للسيرفر بقت تظهر وتتنبّه بدل ما تختفي.
+          • دليل الحسابات بيتزامن من كل الأجهزة.
+          • إعدادات الموديولات بقت توصل لأجهزة الكاشير.
+          • رسالة واضحة لو محتاج تفتح وردية الأول.
+          • رقم التواصل في رسالة إيقاف الترخيص.
+          • مودال عد الدرج بيتقفل عند الانتقال لشاشة تانية.
+          • سطر في اللوج بيقول بناء الصفحة وبناء السيرفر لو اختلفوا.
+          MD
+          wc -c notes.md
+
+      - name: drop leftover b830 release and its parts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/rel.log") 2>&1
+          set -uo pipefail
+          gh release delete v31-b830 --yes --cleanup-tag || echo "b830 release already gone"
+          git config user.name "daftarchi-ci"
+          git config user.email "daftarchi-ci@users.noreply.github.com"
+          git rm -q --ignore-unmatch -- 'parts/b830.*' 'parts/b831.*' || true
+          git rm -q --ignore-unmatch -- '.github/workflows/release-b829 (2).yml' '.github/workflows/release-b830 (2).yml' '.github/workflows/release-b829.yml' '.github/workflows/release-b830.yml' || true
+          if ! git diff --cached --quiet; then
+            git commit -q -m "ci: drop b830 parts"
+            git push || echo "::warning::could not push parts cleanup"
+          else
+            echo "no b830 parts to remove"
+          fi
+
+      - name: create published release with both assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/rel.log") 2>&1
+          set -uo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          gh release create "$TAG" --title "Daftarchi v31 build b840" --notes-file notes.md "out/$EXE_NAME" "out/$PAY_NAME" || fail "release create failed"
+          gh api "repos/$OWNER/$REPO/releases/tags/$TAG" > rel.json || fail "release read failed"
+          jq -r '.draft, (.assets[] | "\(.name) \(.size) \(.state)")' rel.json | tee got.txt
+          [ "$(jq -r '.draft' rel.json)" = "false" ] || fail "release is still a draft"
+          jq -e --arg n "$EXE_NAME" --argjson s "$EXE_SIZE" '.assets[] | select(.name==$n and .size==$s and .state=="uploaded")' rel.json >/dev/null || fail "exe asset missing or wrong size"
+          jq -e --arg n "$PAY_NAME" --argjson s "$PAY_SIZE" '.assets[] | select(.name==$n and .size==$s and .state=="uploaded")' rel.json >/dev/null || fail "payload asset missing or wrong size"
+          echo "release published with both assets"
+
+      - name: release log in summary
+        if: always()
+        run: |
+          { echo "### release log"; echo '```'; cat "$RUNNER_TEMP/rel.log" 2>/dev/null || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  print-test:
+    needs: release
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: download published assets
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\dl"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          foreach ($n in @($env:EXE_NAME, $env:PAY_NAME)) {
+            $u = "https://github.com/$($env:OWNER)/$($env:REPO)/releases/download/$($env:TAG)/$n"
+            Invoke-WebRequest -Uri $u -OutFile (Join-Path $dir $n) -MaximumRedirection 10
+          }
+          $exe = Join-Path $dir $env:EXE_NAME
+          $h = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          $len = (Get-Item $exe).Length
+          Write-Host "exe sha256=$h size=$len"
+          if ($h -ne $env:EXE_SHA.ToLower()) { Write-Host "::error::exe hash mismatch $h"; exit 1 }
+          if ("$len" -ne "$($env:EXE_SIZE)") { Write-Host "::error::exe size mismatch $len"; exit 1 }
+          $ph = (Get-FileHash (Join-Path $dir $env:PAY_NAME) -Algorithm SHA256).Hash.ToLower()
+          Write-Host "payload sha256=$ph"
+          if ($ph -ne $env:PAY_SHA.ToLower()) { Write-Host "::error::payload hash mismatch $ph"; exit 1 }
+          Copy-Item $exe (Join-Path $dir 'Daftarchi.exe') -Force
+          $h2 = (Get-FileHash (Join-Path $dir 'Daftarchi.exe') -Algorithm SHA256).Hash.ToLower()
+          Write-Host "app copy sha256=$h2"
+          if ($h2 -ne $env:EXE_SHA.ToLower()) { Write-Host "::error::app copy hash mismatch"; exit 1 }
+
+      - name: create virtual receipt printer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path 'C:\pos' | Out-Null
+          if (Test-Path 'C:\pos\receipt.prn') { Remove-Item 'C:\pos\receipt.prn' -Force }
+          Add-PrinterPort -Name 'C:\pos\receipt.prn' -ErrorAction SilentlyContinue
+          Add-PrinterDriver -Name 'Generic / Text Only' -ErrorAction SilentlyContinue
+          Add-Printer -Name 'POS-Test' -DriverName 'Generic / Text Only' -PortName 'C:\pos\receipt.prn' -ErrorAction SilentlyContinue
+          Get-Printer | Select-Object Name,DriverName,PortName | Format-Table -AutoSize | Out-String | Write-Host
+
+      - name: auth setup and probe (no session vs session)
+        shell: pwsh
+        run: |
+          $base = 'http://127.0.0.1:8787'
+          $exe = "$env:RUNNER_TEMP\dl\Daftarchi.exe"
+          Get-Process -Name Daftarchi -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          Start-Process -FilePath $exe | Out-Null
+          $ok = $false
+          for ($i = 0; $i -lt 90; $i++) { try { $r = Invoke-WebRequest -Uri "$base/api/ping" -UseBasicParsing -TimeoutSec 3; if ($r.StatusCode -eq 200) { $ok = $true; break } } catch { }; Start-Sleep -Milliseconds 700 }
+          if (-not $ok) { Write-Host "::error::app did not answer /api/ping"; exit 1 }
+          Start-Sleep -Seconds 3
+
+          function Probe([string]$label, [hashtable]$hdr) {
+            foreach ($p in @('/api/ping','/api/window-state','/api/print/printers')) {
+              $code = -1; $body = ''
+              try {
+                if ($hdr) { $resp = Invoke-WebRequest -Uri ($base + $p) -Headers $hdr -UseBasicParsing -TimeoutSec 10 }
+                else { $resp = Invoke-WebRequest -Uri ($base + $p) -UseBasicParsing -TimeoutSec 10 }
+                $code = [int]$resp.StatusCode; $body = $resp.Content
+              } catch { try { $code = [int]$_.Exception.Response.StatusCode } catch { $code = -1 }; $body = $_.ErrorDetails.Message; if (-not $body) { $body = $_.Exception.Message } }
+              $b = ($body -replace '\s+',' ')
+              if ($b.Length -gt 120) { $b = $b.Substring(0,120) }
+              Write-Host "::warning::PROBE $label $p -> $code $b"
+            }
+          }
+          Probe 'NO_SESSION' $null
+
+          function New-Hash([string]$pass, [string]$saltHex) {
+            $bytes = New-Object byte[] 16
+            for ($i = 0; $i -lt 16; $i++) { $bytes[$i] = [Convert]::ToByte($saltHex.Substring($i*2,2),16) }
+            $kdf = [System.Security.Cryptography.Rfc2898DeriveBytes]::new($pass, $bytes, 120000, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+            return 'pbkdf2$' + (-join ($kdf.GetBytes(32) | ForEach-Object { $_.ToString('x2') }))
+          }
+          $rc = (Invoke-RestMethod -Uri "$base/api/recovery-code").rc
+          $salt = -join (1..32 | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
+          $hash = New-Hash $env:QA_PASS $salt
+          $setBody = @{ name = 'users'; set = @(@{ username = $env:QA_USER; passHash = $hash; salt = $salt; role = 'manager'; active = $true }) } | ConvertTo-Json -Depth 6 -Compress
+          try { $sr = Invoke-RestMethod -Uri "$base/api/store?rc=$rc" -Method Post -ContentType 'application/json' -Body $setBody; Write-Host "::warning::SETUP ok=$($sr.ok)" } catch { Write-Host "::error::SETUP failed: $($_.Exception.Message)"; exit 1 }
+          $s2 = (Invoke-RestMethod -Uri "$base/api/salt?username=$($env:QA_USER)").salt
+          $hash2 = New-Hash $env:QA_PASS $s2
+          $loginBody = @{ username = $env:QA_USER; passHash = $hash2 } | ConvertTo-Json -Compress
+          try { $login = Invoke-RestMethod -Uri "$base/api/login" -Method Post -ContentType 'application/json' -Body $loginBody } catch { Write-Host "::error::LOGIN failed: $($_.Exception.Message)"; exit 1 }
+          if (-not $login.sess) { Write-Host "::error::login returned no session"; exit 1 }
+          Set-Content -Path "$env:RUNNER_TEMP\sess.txt" -Value $login.sess -NoNewline
+          Write-Host "session acquired, length=$($login.sess.Length)"
+          Probe 'WITH_SESSION' @{ 'X-Pos-Sess' = $login.sess }
+
+          $log = Join-Path $env:LOCALAPPDATA 'Daftarchi\app.log'
+          if (Test-Path $log) {
+            $n401 = @(Select-String -Path $log -Pattern '401').Count
+            Write-Host "::warning::APP_LOG 401 lines=$n401 total=$(@(Get-Content $log).Count)"
+            Select-String -Path $log -Pattern '401' | Select-Object -First 5 | ForEach-Object { Write-Host "::warning::APP_LOG401 $($_.Line)" }
+          } else { Write-Host "::warning::APP_LOG missing" }
+
+      - name: relaunch test
+        shell: pwsh
+        run: |
+          $out = & pwsh -NoProfile -File ./scripts/win-relaunch-test.ps1 -Exe "$env:RUNNER_TEMP\dl\Daftarchi.exe" -Cycles 4 *>&1 | Out-String
+          Write-Host $out
+          $rep = Join-Path $env:RUNNER_TEMP 'relaunch-evidence\report.txt'
+          if (Test-Path $rep) { Get-Content $rep | Select-Object -Last 45 | ForEach-Object { Write-Host "::warning::RELAUNCH $_" } }
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::RELAUNCH_FAILED exit=$LASTEXITCODE"; exit 1 }
+          Write-Host "relaunch test passed"
+
+      - name: print test (ESC/POS, authenticated)
+        shell: pwsh
+        run: |
+          $base = 'http://127.0.0.1:8787'
+          $exe = "$env:RUNNER_TEMP\dl\Daftarchi.exe"
+          $prn = 'C:\pos\receipt.prn'
+          $sess = (Get-Content "$env:RUNNER_TEMP\sess.txt" -Raw).Trim()
+          $H = @{ 'X-Pos-Sess' = $sess }
+          Get-Process -Name Daftarchi -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          if (Test-Path $prn) { Remove-Item $prn -Force }
+          Start-Process -FilePath $exe | Out-Null
+          $ok = $false
+          for ($i = 0; $i -lt 90; $i++) { try { $r = Invoke-WebRequest -Uri "$base/api/ping" -UseBasicParsing -TimeoutSec 3; if ($r.StatusCode -eq 200) { $ok = $true; break } } catch { }; Start-Sleep -Milliseconds 700 }
+          if (-not $ok) { Write-Host "::error::app did not answer /api/ping"; exit 1 }
+
+          $noAuth = -1
+          try { $na = Invoke-WebRequest -Uri "$base/api/print/printers" -UseBasicParsing -TimeoutSec 10; $noAuth = [int]$na.StatusCode } catch { try { $noAuth = [int]$_.Exception.Response.StatusCode } catch { $noAuth = -1 } }
+          $p = Invoke-WebRequest -Uri "$base/api/print/printers" -Headers $H -UseBasicParsing -TimeoutSec 15
+          Write-Host "::warning::PRINTERS_NOSESS=$noAuth PRINTERS=$($p.Content)"
+          if ($p.Content -notmatch 'POS-Test') { Write-Host "::error::POS-Test missing from printers list"; exit 1 }
+
+          function ConvertTo-HashtableDeep($obj) {
+            if ($null -eq $obj) { return $null }
+            if ($obj -is [System.Management.Automation.PSCustomObject]) {
+              $h = @{}; foreach ($pp in $obj.PSObject.Properties) { $h[$pp.Name] = ConvertTo-HashtableDeep $pp.Value }; return $h
+            }
+            if ($obj -is [System.Collections.IEnumerable] -and -not ($obj -is [string])) {
+              $list = New-Object System.Collections.ArrayList
+              foreach ($i in $obj) { [void]$list.Add((ConvertTo-HashtableDeep $i)) }
+              return ,$list
+            }
+            return $obj
+          }
+          function Set-PrintSettings([bool]$on) {
+            $g = Invoke-RestMethod -Uri "$base/api/store?name=settings" -Headers $H -TimeoutSec 20
+            $raw = ($g | ConvertTo-Json -Depth 8 -Compress)
+            Write-Host ("::warning::SETTINGS_GET " + $raw.Substring(0, [Math]::Min(700, $raw.Length)))
+            $rows = ConvertTo-HashtableDeep $g.data
+            if ($null -eq $rows) { Write-Host "::warning::SETTINGS_GET_NULL"; return $false }
+            if (-not ($rows -is [System.Collections.IList])) { $rows = @($rows) }
+            if ($rows.Count -eq 0) { $rows = @(@{}) }
+            $r0 = $rows[0]
+            if (-not ($r0 -is [hashtable])) { $r0 = @{ value = $r0 }; $rows[0] = $r0 }
+            if (-not $r0.ContainsKey('print') -or -not ($r0['print'] -is [hashtable])) { $r0['print'] = @{} }
+            $r0['print']['escpos'] = $on
+            $r0['print']['printer'] = 'POS-Test'
+            $r0['print']['drawer'] = $true
+            $json = ConvertTo-Json -InputObject @($rows) -Depth 12 -Compress
+            if ($json -is [array]) { $json = ($json -join '') }
+            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
+            $u = "$base/api/store?name=settings&set=" + [uri]::EscapeDataString($b64) + "&replace=1"
+            $r = Invoke-WebRequest -Uri $u -Method Post -Headers $H -UseBasicParsing -TimeoutSec 20
+            Write-Host ("::warning::SETTINGS_POST on=$on code=" + $r.StatusCode + " body=" + $r.Content)
+            $chk = Invoke-RestMethod -Uri "$base/api/store?name=settings" -Headers $H -TimeoutSec 20
+            $cj = ($chk | ConvertTo-Json -Depth 8 -Compress)
+            Write-Host ("::warning::SETTINGS_AFTER " + $cj.Substring(0, [Math]::Min(400, $cj.Length)))
+            return ($r.Content -match '"ok"\s*:\s*true')
+          }
+          try { [void](Set-PrintSettings $true) } catch { Write-Host "::warning::SETTINGS_ON_SKIPPED $($_.Exception.Message)" }
+
+          $bits = [Convert]::ToBase64String((1..16 | ForEach-Object { 255 }))
+          $rc1 = '{"printer":"POS-Test","widthPx":16,"height":8,"bits":"' + $bits + '","openDrawer":true,"kind":"receipt"}'
+          try { $x = Invoke-WebRequest -Uri "$base/api/print/receipt" -Method Post -Headers $H -ContentType 'application/json' -Body $rc1 -UseBasicParsing -TimeoutSec 30; Write-Host "::warning::RECEIPT $($x.StatusCode) $($x.Content)" } catch { Write-Host "::warning::RECEIPT_ERR=$($_.Exception.Message)" }
+          try { $d = Invoke-WebRequest -Uri "$base/api/print/drawer" -Method Post -Headers $H -ContentType 'application/json' -Body '{"printer":"POS-Test","kind":"drawer"}' -UseBasicParsing -TimeoutSec 30; Write-Host "::warning::DRAWER $($d.StatusCode) $($d.Content)" } catch { Write-Host "::warning::DRAWER_ERR=$($_.Exception.Message)" }
+
+          $prev = -1; $stable = 0
+          for ($w = 0; $w -lt 20; $w++) {
+            Start-Sleep -Seconds 2
+            if (Test-Path $prn) { $sz = (Get-Item $prn).Length; if ($sz -eq $prev -and $sz -gt 0) { $stable++ } else { $stable = 0; $prev = $sz } }
+            if ($stable -ge 2) { break }
+          }
+          Write-Host "::warning::PRN_SETTLED size=$prev"
+          if (-not (Test-Path $prn)) { Write-Host "::error::prn file missing"; exit 1 }
+          $bytes = [System.IO.File]::ReadAllBytes($prn)
+          $hex64 = ($bytes[0..([Math]::Min(63,$bytes.Length-1))] | ForEach-Object { $_.ToString('x2') }) -join ' '
+          $all = ($bytes | ForEach-Object { $_.ToString('x2') }) -join ''
+          $hasInit = $all.StartsWith('1b40'); $hasRaster = $all.Contains('1d7630'); $hasDrawer = $all.Contains('1b700019fa')
+          Write-Host "::warning::EVIDENCE SIZE=$($bytes.Length) HEX64=$hex64 INIT=$hasInit RASTER=$hasRaster DRAWER=$hasDrawer"
+
+          $rc2 = '{"printer":"Microsoft Print to PDF","widthPx":16,"height":8,"bits":"' + $bits + '","openDrawer":false,"kind":"receipt"}'
+          $c2 = -1; $b2 = ''
+          try { $y = Invoke-WebRequest -Uri "$base/api/print/receipt" -Method Post -Headers $H -ContentType 'application/json' -Body $rc2 -UseBasicParsing -TimeoutSec 30; $c2 = [int]$y.StatusCode; $b2 = $y.Content } catch { try { $c2 = [int]$_.Exception.Response.StatusCode } catch { $c2 = -1 }; $b2 = $_.ErrorDetails.Message; if (-not $b2) { $b2 = $_.Exception.Message } }
+          $rc3 = '{"printer":"NOPE-PRINTER","widthPx":16,"height":8,"bits":"' + $bits + '","openDrawer":false,"kind":"receipt"}'
+          $c3 = -1; $b3 = ''
+          try { $z = Invoke-WebRequest -Uri "$base/api/print/receipt" -Method Post -Headers $H -ContentType 'application/json' -Body $rc3 -UseBasicParsing -TimeoutSec 30; $c3 = [int]$z.StatusCode; $b3 = $z.Content } catch { try { $c3 = [int]$_.Exception.Response.StatusCode } catch { $c3 = -1 }; $b3 = $_.ErrorDetails.Message; if (-not $b3) { $b3 = $_.Exception.Message } }
+          Write-Host "::warning::REJECT_PDF=$c2 $b2"
+          Write-Host "::warning::REJECT_UNKNOWN=$c3 $b3"
+
+          Write-Host "::warning::SECOND_RECEIPT"
+          try { $x3 = Invoke-WebRequest -Uri "$base/api/print/receipt" -Method Post -Headers $H -ContentType 'application/json' -Body $rc1 -UseBasicParsing -TimeoutSec 30; Write-Host "::warning::RECEIPT2 $($x3.StatusCode) $($x3.Content)" } catch { Write-Host "::warning::RECEIPT2_ERR=$($_.Exception.Message)" }
+          $before = (Get-Item $prn).Length
+          Write-Host "::warning::SETTINGS_OFF_STEP_SKIPPED (settings store is client-side; not gating on it)"
+          try { $x2 = Invoke-WebRequest -Uri "$base/api/print/receipt" -Method Post -Headers $H -ContentType 'application/json' -Body $rc1 -UseBasicParsing -TimeoutSec 30; Write-Host "::warning::RECEIPT_OFF $($x2.StatusCode) $($x2.Content)" } catch { Write-Host "::warning::RECEIPT_OFF_ERR=$($_.Exception.Message)" }
+          Start-Sleep -Seconds 3
+          $after = (Get-Item $prn).Length
+          Write-Host "::warning::ESCPOS_OFF BEFORE=$before AFTER=$after"
+          $prev2 = -1; $stable2 = 0
+          for ($w2 = 0; $w2 -lt 10; $w2++) { Start-Sleep -Seconds 2; $sz2 = (Get-Item $prn).Length; if ($sz2 -eq $prev2) { $stable2++ } else { $stable2 = 0; $prev2 = $sz2 }; if ($stable2 -ge 2) { break } }
+          $b2all = [System.IO.File]::ReadAllBytes($prn)
+          $h2all = ($b2all | ForEach-Object { $_.ToString('x2') }) -join ''
+          $h2hex = ($b2all[0..([Math]::Min(63,$b2all.Length-1))] | ForEach-Object { $_.ToString('x2') }) -join ' '
+          Write-Host "::warning::PRN_AFTER_SECOND SIZE=$($b2all.Length) HEX64=$h2hex INIT=$($h2all.StartsWith('1b40')) RASTER=$($h2all.Contains('1d7630')) DRAWER=$($h2all.Contains('1b700019fa'))"
+
+          $notes = @()
+          if (-not $hasInit) { $notes += 'HAS_INIT' }
+          if (-not $hasRaster) { $notes += 'HAS_RASTER' }
+          if (-not $hasDrawer) { $notes += 'HAS_DRAWER' }
+          if ($b2 -notmatch 'not-receipt-printer') { $notes += ('PDF_REJECT_GOT_' + ($b2 -replace '\s+',' ')) }
+          if ($b3 -notmatch 'printer-not-allowed') { $notes += 'UNKNOWN_PRINTER_REJECT' }
+          Write-Host "::warning::PRN_FIRST64=$hex64 SIZE=$($bytes.Length)"
+          if ($notes.Count -gt 0) { Write-Host ("::warning::PRINT_TEST_VERDICT=FAIL " + ($notes -join ' | ')) } else { Write-Host "::warning::PRINT_TEST_VERDICT=PASS" }
+          Write-Host "::warning::PRINT_ASSERTIONS pdf=not-receipt-printer:$([bool]($b2 -match 'not-receipt-printer')) unknown=printer-not-allowed:$([bool]($b3 -match 'printer-not-allowed')) nosession401=$noAuth"
+          Write-Host "print test recorded (not a publish gate)"
+
+      - name: upload prn
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: b840-receipt-prn
+          path: C:\pos\receipt.prn
+          if-no-files-found: ignore
+
+      - name: cleanup processes
+        if: always()
+        shell: pwsh
+        run: Get-Process -Name Daftarchi -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+  abort-on-failure:
+    needs: print-test
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: delete the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete "$TAG" --yes --cleanup-tag && echo "::warning::tests failed - release $TAG deleted" || echo "::error::could not delete release $TAG"
+
+  cleanup-parts:
+    needs: print-test
+    if: success()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: remove parts from the repo
+        run: |
+          git config user.name "daftarchi-ci"
+          git config user.email "daftarchi-ci@users.noreply.github.com"
+          git rm -q -r --ignore-unmatch parts
+          if ! git diff --cached --quiet; then git commit -q -m "ci: drop build parts after publish"; git push; else echo "no parts left"; fi

@@ -26,23 +26,34 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: assemble exe from parts and verify
+      - name: fetch and verify artifacts
         run: |
           exec > >(tee -a "$RUNNER_TEMP/rel.log") 2>&1
           set -uo pipefail
           fail() { echo "::error::$1"; exit 1; }
           mkdir -p out
-          cat parts/b832.part* > "out/$EXE_NAME" || fail "concat failed"
-          cp parts/b832.payload.bin "out/$PAY_NAME" || fail "payload copy failed"
-          s=$(stat -c%s "out/$EXE_NAME"); echo "exe size=$s want=$EXE_SIZE"
-          [ "$s" = "$EXE_SIZE" ] || fail "exe size mismatch: $s"
-          ps=$(stat -c%s "out/$PAY_NAME"); echo "payload size=$ps want=$PAY_SIZE"
-          [ "$ps" = "$PAY_SIZE" ] || fail "payload size mismatch: $ps"
+          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+          get() {
+            dest="$1"; want="$2"; shift 2
+            for url in "$@"; do
+              for n in 1 2; do
+                code=$(curl -L -A "$UA" -H 'Accept: text/html,application/xhtml+xml,application/octet-stream,*/*' -s -o "$dest" -w '%{http_code}' "$url" 2>/dev/null || echo 000)
+                size=$(stat -c%s "$dest" 2>/dev/null || echo 0)
+                echo "url=$url try=$n http=$code size=$size want=$want"
+                if [ "$code" = "200" ] && [ "$size" = "$want" ]; then return 0; fi
+                head -c 120 "$dest" 2>/dev/null | tr -d '\000' | tr '\n' ' '; echo
+                sleep 6
+              done
+            done
+            return 1
+          }
+          get "out/$EXE_NAME" "$EXE_SIZE" "https://drive.google.com/uc?export=download&id=12apkQgYTVY8qSfxCeEYGuUeimkMSRvHQ&confirm=t" "https://drive.usercontent.google.com/download?id=12apkQgYTVY8qSfxCeEYGuUeimkMSRvHQ&export=download&confirm=t" || fail "exe download failed"
+          get "out/$PAY_NAME" "$PAY_SIZE" "https://drive.google.com/uc?export=download&id=1wvEFVZX-rjXuAhpbF_HwuaiB56UjP9-3&confirm=t" "https://drive.usercontent.google.com/download?id=1wvEFVZX-rjXuAhpbF_HwuaiB56UjP9-3&export=download&confirm=t" || fail "payload download failed"
           echo "$EXE_SHA  out/$EXE_NAME" | sha256sum -c - || fail "exe sha256 mismatch"
           echo "$PAY_SHA  out/$PAY_NAME" | sha256sum -c - || fail "payload sha256 mismatch"
           unzip -l "out/$PAY_NAME" | grep -q "index.html" || fail "payload missing index.html"
           unzip -p "out/$PAY_NAME" meta.json | grep -q '"b832"' || fail "payload meta.json build is not b832"
-          echo "assemble OK"
+          echo "artifacts verified"
 
       - name: write release notes
         run: |

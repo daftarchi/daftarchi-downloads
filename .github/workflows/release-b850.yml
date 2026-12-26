@@ -1,0 +1,93 @@
+name: release-b850
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  OWNER: daftarchi
+  REPO: daftarchi-downloads
+  TAG: v31-b850
+  EXE_NAME: Daftarchi-b850-windows-amd64.exe
+  PAY_NAME: daftarchi-b850-payload.zip
+  EXE_SHA: 4073181d9c475fc3908ef68ba85662252029cf80b34ac063bcce47b6e86ad02f
+  EXE_SIZE: "20172800"
+  PAY_SHA: fa6781f16503eed6a51712b6cad34035e76c933790c5e9400eadb4383c539dec
+  PAY_SIZE: "1270114"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: fetch and verify artifacts
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/rel.log") 2>&1
+          set -uo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          mkdir -p out
+          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+          get() {
+            dest="$1"; want="$2"; shift 2
+            for url in "$@"; do
+              for n in 1 2; do
+                code=$(curl -L -A "$UA" -H 'Accept: text/html,application/xhtml+xml,application/octet-stream,*/*' -s -o "$dest" -w '%{http_code}' "$url" 2>/dev/null || echo 000)
+                size=$(stat -c%s "$dest" 2>/dev/null || echo 0)
+                echo "url=$url try=$n http=$code size=$size want=$want"
+                if [ "$code" = "200" ] && [ "$size" = "$want" ]; then return 0; fi
+                head -c 120 "$dest" 2>/dev/null | tr -d '\000' | tr '\n' ' '; echo
+                sleep 6
+              done
+            done
+            return 1
+          }
+          get "out/$EXE_NAME" "$EXE_SIZE" "https://drive.usercontent.google.com/download?id=1X39MKL5YFxjLvbJK0P1bYUnQn3SoXnqN&export=download&confirm=t" "https://drive.google.com/uc?export=download&id=1X39MKL5YFxjLvbJK0P1bYUnQn3SoXnqN&confirm=t" || fail "exe download failed"
+          get "out/$PAY_NAME" "$PAY_SIZE" "https://drive.usercontent.google.com/download?id=1H6P04m7gGaXRKmRWWbynSF5eVtfPBucp&export=download&confirm=t" "https://drive.google.com/uc?export=download&id=1H6P04m7gGaXRKmRWWbynSF5eVtfPBucp&confirm=t" || fail "payload download failed"
+          echo "$EXE_SHA  out/$EXE_NAME" | sha256sum -c - || fail "exe sha256 mismatch"
+          echo "$PAY_SHA  out/$PAY_NAME" | sha256sum -c - || fail "payload sha256 mismatch"
+          unzip -l "out/$PAY_NAME" | grep -q "index.html" || fail "payload missing index.html"
+          unzip -p "out/$PAY_NAME" meta.json | grep -q '"b850"' || fail "payload meta.json build is not b850"
+          echo "artifacts verified"
+
+      - name: write release notes
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/rel.log") 2>&1
+          set -uo pipefail
+          cat > notes.md <<'MD'
+          نسخة ويندوز فقط (بناء b850).
+
+          رقم البناء: 2026-12-26.846
+          الحجم: 20,172,800 بايت
+          SHA-256: 4073181d9c475fc3908ef68ba85662252029cf80b34ac063bcce47b6e86ad02f
+          البايلود: daftarchi-b850-payload.zip · 1,270,114 بايت · SHA-256: fa6781f16503eed6a51712b6cad34035e76c933790c5e9400eadb4383c539dec
+
+          ملف الفيد الصغير: https://raw.githubusercontent.com/daftarchi/daftarchi-downloads/main/update.txt
+
+          التحميل من صفحة التحميل: https://daftarchi.blogspot.com/p/blog-page_18.html
+
+          الملفات موقّعة: الفيد بيحمل exesig وpayloadsig للنسخة دي.
+          MD
+          wc -c notes.md
+
+      - name: create published release with both assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/rel.log") 2>&1
+          set -uo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          gh release create "$TAG" --title "Daftarchi v31 build b850" --notes-file notes.md "out/$EXE_NAME" "out/$PAY_NAME" || fail "release create failed"
+          gh api "repos/$OWNER/$REPO/releases/tags/$TAG" > rel.json || fail "release read failed"
+          jq -r '.draft, (.assets[] | "\(.name) \(.size) \(.state)")' rel.json | tee got.txt
+          [ "$(jq -r '.draft' rel.json)" = "false" ] || fail "release is still a draft"
+          jq -e --arg n "$EXE_NAME" --argjson s "$EXE_SIZE" '.assets[] | select(.name==$n and .size==$s and .state=="uploaded")' rel.json >/dev/null || fail "exe asset missing or wrong size"
+          jq -e --arg n "$PAY_NAME" --argjson s "$PAY_SIZE" '.assets[] | select(.name==$n and .size==$s and .state=="uploaded")' rel.json >/dev/null || fail "payload asset missing or wrong size"
+          echo "release published with both assets"
+
+      - name: release log in summary
+        if: always()
+        run: |
+          { echo "### release log"; echo '```'; cat "$RUNNER_TEMP/rel.log" 2>/dev/null || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

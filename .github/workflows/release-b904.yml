@@ -1,0 +1,183 @@
+name: release-b904
+
+# نشر بناء b904 على GitHub Releases.
+# قبل التشغيل لازم تملأ الـinputs: معرّفات درايف، الأحجام، الهاشات، وقائمة التغييرات.
+# الـworkflow مش بيعمل أي حاجة غير لما كل الـinputs تكون موجودة وصحيحة (خطوة validate inputs).
+
+on:
+  workflow_dispatch:
+    inputs:
+      exe_drive_id:
+        description: "Google Drive file ID للـ exe (Daftarchi-b904-windows-amd64.exe)"
+        required: true
+        type: string
+      exe_size:
+        description: "حجم الـ exe بالبايت (أرقام فقط)"
+        required: true
+        type: string
+      exe_sha:
+        description: "SHA-256 للـ exe (64 حرف hex صغيرة)"
+        required: true
+        type: string
+      pay_drive_id:
+        description: "Google Drive file ID للـ payload (daftarchi-b904-payload.zip)"
+        required: true
+        type: string
+      pay_size:
+        description: "حجم الـ payload بالبايت (أرقام فقط)"
+        required: true
+        type: string
+      pay_sha:
+        description: "SHA-256 للـ payload (64 حرف hex صغيرة)"
+        required: true
+        type: string
+      changelog:
+        description: "سطور التغييرات مفصولة بـ | (سطر لكل تغيير)"
+        required: true
+        type: string
+      release_title:
+        description: "عنوان الـrelease (اختياري، الافتراضي: دفترچي b904)"
+        required: false
+        default: "دفترچي b904"
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  OWNER: daftarchi
+  REPO: daftarchi-downloads
+  TAG: v31-b904
+  LABEL: b904
+  EXE_NAME: Daftarchi-b904-windows-amd64.exe
+  PAY_NAME: daftarchi-b904-payload.zip
+  APP_BUILD: "2026-12-29.904"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: validate inputs
+        env:
+          EXE_DRIVE_ID: ${{ inputs.exe_drive_id }}
+          EXE_SIZE_IN: ${{ inputs.exe_size }}
+          EXE_SHA_IN: ${{ inputs.exe_sha }}
+          PAY_DRIVE_ID: ${{ inputs.pay_drive_id }}
+          PAY_SIZE_IN: ${{ inputs.pay_size }}
+          PAY_SHA_IN: ${{ inputs.pay_sha }}
+          CHANGELOG_IN: ${{ inputs.changelog }}
+        run: |
+          set -uo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          [ -n "${EXE_DRIVE_ID:-}" ] || fail "exe_drive_id is empty"
+          [ -n "${PAY_DRIVE_ID:-}" ] || fail "pay_drive_id is empty"
+          [ -n "${EXE_SIZE_IN:-}" ] || fail "exe_size is empty"
+          [ -n "${PAY_SIZE_IN:-}" ] || fail "pay_size is empty"
+          [ -n "${EXE_SHA_IN:-}" ] || fail "exe_sha is empty"
+          [ -n "${PAY_SHA_IN:-}" ] || fail "pay_sha is empty"
+          [ -n "${CHANGELOG_IN:-}" ] || fail "changelog is empty"
+          [[ "$EXE_SIZE_IN" =~ ^[0-9]+$ ]] || fail "exe_size must be digits only: $EXE_SIZE_IN"
+          [[ "$PAY_SIZE_IN" =~ ^[0-9]+$ ]] || fail "pay_size must be digits only: $PAY_SIZE_IN"
+          [[ "$EXE_SHA_IN" =~ ^[0-9a-f]{64}$ ]] || fail "exe_sha must be 64 lowercase hex chars"
+          [[ "$PAY_SHA_IN" =~ ^[0-9a-f]{64}$ ]] || fail "pay_sha must be 64 lowercase hex chars"
+          [[ "$EXE_DRIVE_ID" =~ ^[A-Za-z0-9_-]{10,}$ ]] || fail "exe_drive_id does not look like a Drive file id"
+          [[ "$PAY_DRIVE_ID" =~ ^[A-Za-z0-9_-]{10,}$ ]] || fail "pay_drive_id does not look like a Drive file id"
+          echo "inputs ok: exe=$EXE_SIZE_IN bytes pay=$PAY_SIZE_IN bytes"
+
+      - name: fetch and verify artifacts
+        env:
+          EXE_DRIVE_ID: ${{ inputs.exe_drive_id }}
+          EXE_SIZE: ${{ inputs.exe_size }}
+          EXE_SHA: ${{ inputs.exe_sha }}
+          PAY_DRIVE_ID: ${{ inputs.pay_drive_id }}
+          PAY_SIZE: ${{ inputs.pay_size }}
+          PAY_SHA: ${{ inputs.pay_sha }}
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/rel.log") 2>&1
+          set -uo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          mkdir -p out
+          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+          get() {
+            dest="$1"; want="$2"; shift 2
+            for url in "$@"; do
+              for n in 1 2; do
+                code=$(curl -L -A "$UA" -H 'Accept: text/html,application/xhtml+xml,application/octet-stream,*/*' -s -o "$dest" -w '%{http_code}' "$url" 2>/dev/null || echo 000)
+                size=$(stat -c%s "$dest" 2>/dev/null || echo 0)
+                echo "url=$url try=$n http=$code size=$size want=$want"
+                if [ "$code" = "200" ] && [ "$size" = "$want" ]; then return 0; fi
+                head -c 120 "$dest" 2>/dev/null | tr -d '\000' | tr '\n' ' '; echo
+                sleep 6
+              done
+            done
+            return 1
+          }
+          get "out/$EXE_NAME" "$EXE_SIZE" "https://drive.usercontent.google.com/download?id=$EXE_DRIVE_ID&export=download&confirm=t" "https://drive.google.com/uc?export=download&id=$EXE_DRIVE_ID&confirm=t" || fail "exe download failed"
+          get "out/$PAY_NAME" "$PAY_SIZE" "https://drive.usercontent.google.com/download?id=$PAY_DRIVE_ID&export=download&confirm=t" "https://drive.google.com/uc?export=download&id=$PAY_DRIVE_ID&confirm=t" || fail "payload download failed"
+          echo "$EXE_SHA  out/$EXE_NAME" | sha256sum -c - || fail "exe sha256 mismatch"
+          echo "$PAY_SHA  out/$PAY_NAME" | sha256sum -c - || fail "payload sha256 mismatch"
+          unzip -l "out/$PAY_NAME" | grep -q "index.html" || fail "payload missing index.html"
+          unzip -p "out/$PAY_NAME" meta.json | grep -q "\"$LABEL\"" || fail "payload meta.json build is not $LABEL"
+          VER=$(unzip -p "out/$PAY_NAME" meta.json | jq -r .ver)
+          case "$VER" in *.903) echo "VER=$VER" >> "$GITHUB_ENV" ;; *) fail "payload ver is not *.903: $VER" ;; esac
+          [ "$VER" = "$APP_BUILD" ] || fail "payload ver is not $APP_BUILD: $VER"
+          echo "build ver from meta.json: $VER"
+          echo "artifacts verified"
+
+      - name: write release notes
+        env:
+          CHANGELOG: ${{ inputs.changelog }}
+          EXE_SHA: ${{ inputs.exe_sha }}
+          EXE_SIZE: ${{ inputs.exe_size }}
+          PAY_SHA: ${{ inputs.pay_sha }}
+          PAY_SIZE: ${{ inputs.pay_size }}
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/rel.log") 2>&1
+          set -uo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          group() { echo "$1" | sed ':a;s/\B[0-9]\{3\}\>/,&/;ta'; }
+          {
+            echo "نسخة ويندوز فقط (بناء $LABEL)."
+            echo
+            printf '%s\n' "$CHANGELOG" | tr '|' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | sed '/^$/d'
+            echo
+            echo "رقم البناء: $VER"
+            echo "الحجم: $(group "$EXE_SIZE") بايت"
+            echo "SHA-256: $EXE_SHA"
+            echo "البايلود: $PAY_NAME · $(group "$PAY_SIZE") بايت · SHA-256: $PAY_SHA"
+            echo
+            echo "ملف الفيد الصغير: https://raw.githubusercontent.com/daftarchi/daftarchi-downloads/main/update.txt"
+            echo "التحميل من صفحة التحميل: https://daftarchi.blogspot.com/p/blog-page_18.html"
+            echo
+            echo "الملفات موقّعة: الفيد بيحمل exesig وpayloadsig للنسخة دي."
+          } > notes.md
+          grep -q "TODO" notes.md && fail "release notes still contain a TODO placeholder"
+          wc -c notes.md
+
+      - name: create published release with both assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXE_SIZE: ${{ inputs.exe_size }}
+          PAY_SIZE: ${{ inputs.pay_size }}
+          RELEASE_TITLE: ${{ inputs.release_title }}
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/rel.log") 2>&1
+          set -uo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          title="${RELEASE_TITLE:-دفترچي $LABEL}"
+          gh release create "$TAG" --title "$title" --notes-file notes.md "out/$EXE_NAME" "out/$PAY_NAME" || fail "release create failed"
+          gh api "repos/$OWNER/$REPO/releases/tags/$TAG" > rel.json || fail "release read failed"
+          jq -r '.draft, (.assets[] | "\(.name) \(.size) \(.state)")' rel.json | tee got.txt
+          [ "$(jq -r '.draft' rel.json)" = "false" ] || fail "release is still a draft"
+          jq -e --arg exe "$EXE_NAME" --arg pay "$PAY_NAME" '(.assets | length) == 2 and ([.assets[].name] | sort) == ([$exe, $pay] | sort)' rel.json >/dev/null || fail "release must contain exactly the exe and payload assets"
+          jq -e --arg n "$EXE_NAME" --argjson s "$EXE_SIZE" '.assets[] | select(.name==$n and .size==$s and .state=="uploaded")' rel.json >/dev/null || fail "exe asset missing or wrong size"
+          jq -e --arg n "$PAY_NAME" --argjson s "$PAY_SIZE" '.assets[] | select(.name==$n and .size==$s and .state=="uploaded")' rel.json >/dev/null || fail "payload asset missing or wrong size"
+          echo "release published with both assets"
+
+      - name: release log in summary
+        if: always()
+        run: |
+          { echo "### release log"; echo '```'; cat "$RUNNER_TEMP/rel.log" 2>/dev/null || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+

@@ -121,7 +121,7 @@ jobs:
           unzip -l "out/$PAY_NAME" | grep -q "index.html" || fail "payload missing index.html"
           unzip -p "out/$PAY_NAME" meta.json | grep -q "\"$LABEL\"" || fail "payload meta.json build is not $LABEL"
           VER=$(unzip -p "out/$PAY_NAME" meta.json | jq -r .ver)
-          case "$VER" in *.903) echo "VER=$VER" >> "$GITHUB_ENV" ;; *) fail "payload ver is not *.903: $VER" ;; esac
+          case "$VER" in *.904) echo "VER=$VER" >> "$GITHUB_ENV" ;; *) fail "payload ver is not *.904: $VER" ;; esac
           [ "$VER" = "$APP_BUILD" ] || fail "payload ver is not $APP_BUILD: $VER"
           echo "build ver from meta.json: $VER"
           echo "artifacts verified"
@@ -180,4 +180,3 @@ jobs:
         if: always()
         run: |
           { echo "### release log"; echo '```'; cat "$RUNNER_TEMP/rel.log" 2>/dev/null || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-
